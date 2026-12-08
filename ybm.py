@@ -569,7 +569,7 @@ class YbmSyncClient:
     def update_category(self, category_id: str, category: dict[str, str]) -> dict[str, Any]:
         return self._request_json("PUT", f"/categories/{parse.quote(category_id, safe='')}", payload=category)
 
-    def list_products(self) -> list[dict[str, Any]]:
+    def list_products(self, *, include_details: bool = False) -> list[dict[str, Any]]:
         cursor = ""
         products: list[dict[str, Any]] = []
         while True:
@@ -578,7 +578,19 @@ class YbmSyncClient:
             products.extend(response.get("products", []))
             cursor = response.get("cursor", "")
             if not cursor:
-                return products
+                break
+        if include_details:
+            # The collection omits images and custom properties. A fill-only
+            # sync needs the item representations before it can identify gaps.
+            details = []
+            for product in products:
+                product_id = product["id"]
+                item = self._request_json("GET", f"/products/{parse.quote(product_id, safe='')}")
+                if item.get("id") != product_id:
+                    raise YbmApiError(f"Unexpected product identity in Connect details for {product_id}")
+                details.append(item)
+            return details
+        return products
 
     def create_product(self, payload: dict[str, Any]) -> dict[str, Any]:
         # Product IDs are deterministic. A GET after a server error lets us avoid
@@ -680,7 +692,7 @@ def sync_to_ybm(
     summary = SyncSummary(supplier_slug=config.supplier_slug, dry_run=dry_run)
 
     remote_categories = client.list_categories()
-    remote_products = client.list_products()
+    remote_products = client.list_products(include_details=config.scraper_adapter == "lactalis")
     if config.scraper_adapter == "lactalis":
         rows = build_csv_rows(products, config.supplier_slug)
         sync_lactalis_rows(config, rows, client, summary, remote_products, limit_products)
@@ -773,7 +785,7 @@ def sync_rows_to_ybm(
     summary = SyncSummary(supplier_slug=config.supplier_slug, dry_run=dry_run)
 
     remote_categories = client.list_categories()
-    remote_products = client.list_products()
+    remote_products = client.list_products(include_details=config.scraper_adapter == "lactalis")
     if config.scraper_adapter == "lactalis":
         sync_lactalis_rows(config, rows, client, summary, remote_products, limit_products)
         return summary, remote_categories, remote_products
