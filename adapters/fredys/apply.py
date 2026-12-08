@@ -46,10 +46,10 @@ def missing(value):
 def check_identity(remote, sku, reference):
     bundles = remote.get("bundles") or []
     vessel = remote.get("vessel") or {}
+    expected_bundles = [(reference["bundles[].size"], reference["bundles[].type"])] if reference["bundles[].size"] else []
     if (remote.get("id") != sku or remote.get("status") != "ACTIVE" or remote.get("name") != reference["name"]
             or str(vessel.get("size")) != reference["vessel.size"] or vessel.get("unit") != reference["vessel.unit"]
-            or len(bundles) != 1 or str(bundles[0].get("size")) != reference["bundles[].size"]
-            or bundles[0].get("type") != reference["bundles[].type"]):
+            or [(str(b.get("size")), b.get("type")) for b in bundles] != expected_bundles):
         raise ValueError(f"Connect identity or packaging changed for {sku}")
 
 
@@ -123,7 +123,7 @@ def apply_job(args):
     plan = {sku: approved_values(by_sku[sku], fields) for sku, fields in audit["proposals"].items()}
     summary = SyncSummary(supplier_slug="fredys", dry_run=False, inactivation_skipped=True)
     counts = Counter()
-    nutrition_supported = True
+    nutrition_supported = audit.get("scope") != "full_catalogue"
     written = {}
     with httpx.Client(base_url="https://connect.yourbarmate.com/api/", headers={"Authorization": "Bearer " + token},
                       timeout=40) as client:
@@ -131,8 +131,21 @@ def apply_job(args):
         account.raise_for_status()
         if account.json().get("name") != "Fredy's AG":
             raise ValueError("Expected a Fredy's Connect session")
+        created = []
+        creation_ids = audit.get("create_articles", [])
+        if creation_ids:
+            from adapters.fredys.catalogue import creation_payload, create_if_missing
+
+            categories = get_product(client, "categories")["categories"]
+            payloads = [creation_payload(by_sku[sku], categories) for sku in creation_ids]
+        else:
+            payloads = []
         for sku in plan:
             check_identity(get_product(client, "products/" + quote(sku, safe="")), sku, reference["articles"][sku][0])
+        for payload in payloads:
+            if create_if_missing(client, payload):
+                created.append(payload["id"])
+                summary.created_products += 1
         for sku, values in plan.items():
             changes, nutrition_supported = fill_product(client, sku, reference["articles"][sku][0], values,
                                                        nutrition_supported)
@@ -142,14 +155,15 @@ def apply_job(args):
                 summary.updated_products += 1
             else:
                 summary.unchanged_products += 1
-            logger.info("PROGRESS phase=syncing uploaded=%s created=0 updated=%s failed=0 total=%s",
-                        summary.updated_products, summary.updated_products, len(plan))
+            logger.info("PROGRESS phase=syncing uploaded=%s created=%s updated=%s failed=0 total=%s",
+                        summary.created_products + summary.updated_products, summary.created_products,
+                        summary.updated_products, len(plan) + len(payloads))
     sync = summary.to_dict()
-    sync.update(source_job=args.source_job, verified_fields=dict(counts), verified_articles=written,
+    sync.update(source_job=args.source_job, created_articles=created, verified_fields=dict(counts), verified_articles=written,
                 nutrition_supported=nutrition_supported)
     result = dict(source, mode="sync_from_export", dry_run=False, generated_at=datetime.now(timezone.utc).isoformat(),
                   sync_summary=sync, stages={**source["stages"], "scrape": {"performed": False},
-                                             "sync": {**sync, "performed": True, "uploaded_products": len(written)}})
+                                             "sync": {**sync, "performed": True, "uploaded_products": len(written) + len(created)}})
     write_json(Path(paths["sync_report"]), sync)
     write_json(Path(paths["run_summary"]), result)
     log_run_summary(logger, result)

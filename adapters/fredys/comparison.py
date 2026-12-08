@@ -25,6 +25,34 @@ class ArticlePresentation(NamedTuple):
 # Reviewed against Fredy's 2027 catalogue. Each pair is (website, Connect export).
 # These values identify the articles for enrichment only. They are never applied to either record.
 REVIEWED_PRESENTATIONS = {
+    "4062": (ArticlePresentation("GTG Pain au Chocolat", "100", "g", "40"),
+             ArticlePresentation("Pain au Chocolat", "100", "g", "60")),
+    "4066": (ArticlePresentation("TK Donut mit Vanille gefüllt *", "71", "g", "48"),
+             ArticlePresentation("Donut mit Vanille gefüllt", "70", "g", "48")),
+    "4195": (ArticlePresentation("TK Kaffee-Grüessli *", "7", "g", "994"),
+             ArticlePresentation("Kaffee-Grüessli", "7000", "g", "")),
+    "4196": (ArticlePresentation("TK Amaretti *", "6", "g", "1166"),
+             ArticlePresentation("Amaretti", "7000", "g", "")),
+    "4200": (ArticlePresentation("TK Birchermüesli *", "1", "kg", "6"),
+             ArticlePresentation("Birchermüesli", "1200", "g", "6")),
+    "4202": (ArticlePresentation("HB Baumnussbrot mit Buchweizen", "380", "g", "18"),
+             ArticlePresentation("Baumnussbrot mit Buchweizen", "180", "g", "36")),
+    "8234": (ArticlePresentation("GTG Croissant au Chocolat mit Sprüngli Schoggi", "90", "g", "112"),
+             ArticlePresentation("Croissant au Chocolat", "90", "g", "112")),
+    "8266": (ArticlePresentation("GTG Croissant Chocolat Mini mit Sprüngli Schoggi", "50", "g", "90"),
+             ArticlePresentation("Croissant au Chocolat mini", "50", "g", "90")),
+    "8901": (ArticlePresentation("TK Mailänderli SGA", "2000", "g", "1"),
+             ArticlePresentation("Mailänderli", "2000", "g", "")),
+    "8902": (ArticlePresentation("TK Chräbeli", "1500", "g", "1"),
+             ArticlePresentation("Chräbeli", "1500", "g", "")),
+    "8903": (ArticlePresentation("TK Brunsli", "2000", "g", "1"),
+             ArticlePresentation("Brunsli", "2000", "g", "")),
+    "8904": (ArticlePresentation("TK Zimtsterne", "2000", "g", "1"),
+             ArticlePresentation("Zimtsterne", "2000", "g", "")),
+    "8905": (ArticlePresentation("TK Weihnachtsguetzli-Mixkarton", "2000", "g", "1"),
+             ArticlePresentation("Weihnachtsguetzli-Mixkarton", "2000", "g", "")),
+    "8979": (ArticlePresentation("HB CH-Knospe UrDinkel-Vollkornbrot ohne Hefe", "500", "g", "14"),
+             ArticlePresentation("Knospe UrDinkel-Vollkornbrot", "500", "g", "14")),
     "4067": (ArticlePresentation("TK Donut mit Schoggi gefüllt *", "69", "g", "48"),
              ArticlePresentation("Donut mit Schoggi gefüllt", "67", "g", "48")),
     "4171": (ArticlePresentation("TK Laugenbrötli SGA *", "32", "g", "120"),
@@ -49,7 +77,8 @@ REVIEWED_PRESENTATIONS = {
 def matches_reviewed_pair(product, entry):
     source = ArticlePresentation(product.item_name, product.vessel_size, product.vessel_unit, product.bundle_size)
     target = ArticlePresentation(entry["name"], entry["vessel.size"], entry["vessel.unit"], entry["bundles[].size"])
-    return entry["bundles[].type"] == "PK" and REVIEWED_PRESENTATIONS.get(product.sku) == (source, target)
+    expected_type = "PK" if target.pieces else ""
+    return entry["bundles[].type"] == expected_type and REVIEWED_PRESENTATIONS.get(product.sku) == (source, target)
 
 
 def title(name):
@@ -77,15 +106,20 @@ def grams(size, unit):
 
 
 def make_reference(articles, reader, as_of):
-    if not articles or not {"id", *REFERENCE_FIELDS, *FIELDS}.issubset(reader.fieldnames or []):
+    if (articles is not None and not articles) or not {"id", *REFERENCE_FIELDS, *FIELDS}.issubset(reader.fieldnames or []):
         raise ValueError("Expected a nonempty SKU list and a Fredy's Connect catalogue export")
-    rows = {sku: [] for sku in sorted(articles)}
+    rows = {sku: [] for sku in sorted(articles or ())}
     for row in reader:
-        if row["id"] in rows:
+        if articles is None or row["id"] in rows:
             entry = {key: row[key] for key in REFERENCE_FIELDS}
             entry["empty_fields"] = [key for key in FIELDS if not row[key].strip()]
-            rows[row["id"]].append(entry)
-    return {"as_of": as_of, "articles": rows}
+            rows.setdefault(row["id"], []).append(entry)
+    reference = {"as_of": as_of, "articles": rows}
+    if articles is None:
+        if not rows:
+            raise ValueError("Empty Connect export")
+        reference["scope"] = "full_catalogue"
+    return reference
 
 
 def compare_reference(products, reference):
@@ -94,7 +128,15 @@ def compare_reference(products, reference):
         source[p.sku].append(p)
     review, proposals = [], {}
     matched = 0
-    for sku, entries in reference["articles"].items():
+    full_catalogue = reference.get("scope") == "full_catalogue"
+    skus = sorted(source) if full_catalogue else reference["articles"]
+    supported_fields = ("ingredients", "allergens") if full_catalogue else FIELDS
+    creations = []
+    for sku in skus:
+        entries = reference["articles"].get(sku, [])
+        if full_catalogue and not entries and len(source[sku]) == 1:
+            creations.append(sku)
+            continue
         reasons = []
         candidates = source[sku]
         if len(candidates) != 1:
@@ -118,21 +160,24 @@ def compare_reference(products, reference):
             review.append({"sku": sku, "reason": ", ".join(reasons)})
         else:
             matched += 1
-            fields = [field for field, attr in FIELDS.items() if field in r["empty_fields"] and getattr(p, attr)]
+            fields = [field for field in supported_fields if field in r["empty_fields"] and getattr(p, FIELDS[field])]
             if fields:
                 proposals[sku] = fields
-    return {"as_of": reference["as_of"], "checked": len(reference["articles"]),
+    result = {"as_of": reference["as_of"], "checked": len(skus),
             "matched": matched, "with_additions": len(proposals), "review": review, "proposals": proposals}
+    if full_catalogue:
+        result.update(scope="full_catalogue", create_articles=creations)
+    return result
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Prepare a minimal Fredy's reference from a Connect export.")
     parser.add_argument("--connect", type=Path, required=True)
-    parser.add_argument("--articles", type=Path, required=True, help="One customer article number per line")
+    parser.add_argument("--articles", type=Path, help="Optional SKU subset. Default: all discovered catalogue articles.")
     parser.add_argument("--as-of", required=True, type=datetime.fromisoformat, help="Timestamp of the Connect export")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    skus = set(args.articles.read_text(encoding="utf-8").split())
+    skus = set(args.articles.read_text(encoding="utf-8").split()) if args.articles else None
     with args.connect.open(encoding="utf-8-sig", newline="") as handle:
         reference = make_reference(skus, csv.DictReader(handle), args.as_of.isoformat())
     args.output.write_text(json.dumps(reference, ensure_ascii=False), encoding="utf-8")
