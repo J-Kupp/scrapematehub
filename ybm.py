@@ -642,7 +642,11 @@ def record_product_failure(summary: SyncSummary, exc: YbmApiError, payload: dict
 def sync_lactalis_rows(config, rows, client, summary, remote_products, limit_products):
     from adapters.lactalis.enrichment import enrichment_plan
 
-    payloads = [map_row_to_ybm(row, config.supplier_slug) for row in rows]
+    # Matching reviewed names needs the full supplier title, including text beyond Connect's 64-character limit.
+    payloads = [
+        {**map_row_to_ybm(row, config.supplier_slug), "catalogue_name": row["Item name"]}
+        for row in rows
+    ]
     summary.inactivation_skipped = True
     total = len(payloads) if limit_products is None else min(len(payloads), limit_products)
     log_sync_progress(summary, total)

@@ -72,9 +72,9 @@ class LactalisDiscoveryTests(IsolatedAsyncioTestCase):
 
 class LactalisEnrichmentTests(TestCase):
     def setUp(self):
-        self.p = parse_product(DETAIL, URL)
+        self.p = parse_product(DETAIL.replace("176223", "123456"), URL)
         self.config = get_supplier_config("lactalis")
-        self.remote = {"id": "0176223", "status": "ACTIVE", "name": self.p.item_name[:64],
+        self.remote = {"id": "0123456", "status": "ACTIVE", "name": self.p.item_name[:64],
                        "price": 123, "vessel": {"size": 1500, "unit": "g"},
                        "custom_properties": {"brand": "existing"}, "image": {"url": "existing"}}
         self.rows = build_csv_rows([self.p], "lactalis")
@@ -98,10 +98,10 @@ class LactalisEnrichmentTests(TestCase):
                 summary, patch_product = self.sync([self.remote], rows=rows)
                 self.assertEqual(summary.updated_products, 1)
                 identifier, changes = patch_product.call_args.args
-                self.assertEqual(identifier, "0176223")
+                self.assertEqual(identifier, "0123456")
                 self.assertEqual(set(changes), {"custom_properties", "bundles"})
                 self.assertEqual(changes["custom_properties"]["brand"], "existing")
-                self.assertEqual(changes["bundles"], [{"type": "CT", "size": 3, "id": "0176223__bundle"}])
+                self.assertEqual(changes["bundles"], [{"type": "CT", "size": 3, "id": "0123456__bundle"}])
                 updated = dict(self.remote, **changes)
                 self.assertEqual(self.sync([updated], rows=rows)[0].unchanged_products, 1)
 
@@ -109,7 +109,7 @@ class LactalisEnrichmentTests(TestCase):
         summary, patch_product = self.sync([self.remote], dry=True)
         self.assertEqual(summary.updated_products, 1)
         patch_product.assert_not_called()
-        for candidates in ([], [self.remote, dict(self.remote, id="176223-2")],
+        for candidates in ([], [self.remote, dict(self.remote, id="123456-2")],
                            [dict(self.remote, vessel={"unit": "kg", "size": 3})],
                            [dict(self.remote, bundles=[{"size": 12, "type": "CT"}])],
                            [dict(self.remote, name="Other cheese")], [dict(self.remote, status="INACTIVE")]):
@@ -120,7 +120,51 @@ class LactalisEnrichmentTests(TestCase):
                 patch_product.assert_not_called()
 
     def test_limit_cannot_mask_a_second_source_code(self):
-        other = dict(self.rows[0], **{"Item ID": "0176223"})
+        other = dict(self.rows[0], **{"Item ID": "0123456"})
         summary, patch_product = self.sync([self.remote], rows=True, overrides=[other, *self.rows], limit=1)
         self.assertEqual(summary.review_products[0]["reason"], "ambiguous_article_code")
         patch_product.assert_not_called()
+
+    def test_reviewed_target_wins_over_aliases_in_both_sync_paths(self):
+        self.p = parse_product(DETAIL, URL)
+        self.rows = build_csv_rows([self.p], "lactalis")
+        remote = dict(self.remote, id="176223", name="Galbani Professionale Mozzarella di Bufala Campana DOP 12x125g,…",
+                      bundles=[{"size": 3, "type": "CT"}])
+        alias = dict(remote, id="0176223")
+        for rows in (False, True):
+            summary, patch_product = self.sync([alias, remote], rows=rows)
+            self.assertEqual(summary.updated_products, 1)
+            self.assertEqual(patch_product.call_args.args[0], "176223")
+        for candidates in ([alias], [dict(remote, status="INACTIVE")], [dict(remote, bundles=[])],
+                           [dict(remote, name="Galbani Professionale Mozzarella…")]):
+            summary, patch_product = self.sync(candidates)
+            self.assertEqual(len(summary.review_products), 1)
+            patch_product.assert_not_called()
+        # A change beyond the Connect title limit must invalidate the review.
+        self.p.item_name = self.p.item_name.replace("Eimer", "Beutel")
+        summary, patch_product = self.sync([remote])
+        self.assertEqual(summary.review_products[0]["reason"], "different_product_name")
+        patch_product.assert_not_called()
+
+    def test_reviewed_pack_cannot_change_on_both_sides(self):
+        row = dict(self.rows[0], **{"Item ID": "15199", "Item name": "Galbani Prosciutto Crudo Campagnolo 6kg",
+                                   "Vessel size": "6", "Vessel unit": "kg", "Bundle size": "2", "Bundle type": "CT"})
+        remote = dict(self.remote, id="15199", name=row["Item name"], vessel={"size": 6, "unit": "kg"},
+                      bundles=[{"size": 2, "type": "CT"}])
+        alias = dict(remote, id="15199-2")
+        summary, _ = self.sync([remote, alias], rows=True, overrides=[row], dry=True)
+        self.assertEqual(summary.updated_products, 1)
+        for changed_row, changed_remote in (
+            (dict(row, **{"Vessel size": "7"}), dict(remote, vessel={"size": 7, "unit": "kg"})),
+            (dict(row, **{"Bundle size": "3"}), dict(remote, bundles=[{"size": 3, "type": "CT"}])),
+        ):
+            summary, patch_product = self.sync([changed_remote, alias], rows=True, overrides=[changed_row])
+            self.assertEqual(len(summary.review_products), 1)
+            patch_product.assert_not_called()
+
+    def test_pending_seven_remain_open_even_if_connect_changes(self):
+        for sku in ("036364", "121094", "167231", "175979", "176263", "243012", "246263"):
+            row = dict(self.rows[0], **{"Item ID": sku})
+            summary, patch_product = self.sync([dict(self.remote, id=sku)], rows=True, overrides=[row])
+            self.assertEqual(summary.review_products[0]["reason"], "pending_manual_review")
+            patch_product.assert_not_called()
