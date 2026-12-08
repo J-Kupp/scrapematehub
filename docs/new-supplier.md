@@ -108,3 +108,11 @@ Give one SKU per line and use the Connect export timestamp. Install the referenc
 selected SKUs, matching fields and availability of optional data. The dashboard shows the
 reference date and reasons for every open case. Refresh this reference after a new Connect
 export or assortment change. Without a reference the job exports the public catalogue alone.
+
+To apply an explicitly approved Fredy's review, queue a managed Sync job on the control plane
+with `python -m adapters.fredys.apply --database DB --source-job ID --queue`.
+Pass a Fredy's Connect session through stdin over a protected channel, with TMPDIR set to
+private runtime storage. The worker consumes and removes the transient credential, checks
+the approved job log against the raw catalogue and reference, and rechecks live identities.
+It only patches missing reviewed product properties. The job reports fields confirmed by
+individual product reads, including whether Connect retained nutrition information.
