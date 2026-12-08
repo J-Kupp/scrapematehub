@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 from urllib import error, parse, request
 
+from export import build_csv_rows
 from models import NormalizedProduct, SupplierConfig, SyncSummary
 
 
@@ -638,6 +639,30 @@ def record_product_failure(summary: SyncSummary, exc: YbmApiError, payload: dict
     summary.errors.append(str(contextual))
 
 
+def sync_lactalis_rows(config, rows, client, summary, remote_products, limit_products):
+    from adapters.lactalis.enrichment import enrichment_plan
+
+    payloads = [map_row_to_ybm(row, config.supplier_slug) for row in rows]
+    summary.inactivation_skipped = True
+    total = len(payloads) if limit_products is None else min(len(payloads), limit_products)
+    log_sync_progress(summary, total)
+    for source, remote, patch, reason in enrichment_plan(payloads, remote_products, limit_products):
+        if reason:
+            summary.review_products.append({"id": source["id"], "name": source["name"], "reason": reason})
+        else:
+            summary.old_catalog_products += 1
+            if not patch:
+                summary.unchanged_products += 1
+            else:
+                try:
+                    if not summary.dry_run:
+                        client.patch_product(remote["id"], patch)
+                    summary.updated_products += 1
+                except YbmApiError as exc:
+                    record_product_failure(summary, exc, source)
+        log_sync_progress(summary, total)
+
+
 def sync_to_ybm(
     config: SupplierConfig,
     products: list[NormalizedProduct],
@@ -652,6 +677,10 @@ def sync_to_ybm(
 
     remote_categories = client.list_categories()
     remote_products = client.list_products()
+    if config.scraper_adapter == "lactalis":
+        rows = build_csv_rows(products, config.supplier_slug)
+        sync_lactalis_rows(config, rows, client, summary, remote_products, limit_products)
+        return summary, remote_categories, remote_products
     remote_products_by_id = {product["id"]: product for product in remote_products}
     owned_remote_product_ids = {
         product_id
@@ -741,6 +770,9 @@ def sync_rows_to_ybm(
 
     remote_categories = client.list_categories()
     remote_products = client.list_products()
+    if config.scraper_adapter == "lactalis":
+        sync_lactalis_rows(config, rows, client, summary, remote_products, limit_products)
+        return summary, remote_categories, remote_products
     remote_products_by_id = {product["id"]: product for product in remote_products}
     owned_remote_product_ids = {
         product_id
