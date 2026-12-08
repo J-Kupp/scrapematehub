@@ -216,5 +216,10 @@ class SyncSummary:
     unchanged_products: int = 0
     errors: list[str] = field(default_factory=list)
 
+    review_products: list[dict[str, str]] = field(default_factory=list)
+
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        payload = asdict(self)
+        if not self.review_products:
+            payload.pop("review_products")
+        return payload

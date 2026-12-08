@@ -19,7 +19,8 @@ or dashboard configuration.
 
 ## Current Platform
 
-- Registered adapters: `casadelvino`, `divina`, `fideco`, `gourmador`, `laenggasstee`, `merat`, `swissbox`, `terravigna`, and `walker`.
+- [Lactalis catalogue and Connect enrichment](docs/lactalis.md)
+- Registered adapters: `casadelvino`, `divina`, `fideco`, `gourmador`, `lactalis`, `laenggasstee`, `merat`, `swissbox`, `terravigna`, and `walker`.
 - Shared code lives in `core/`, `models.py`, `orchestrator.py`, validation/export modules, and `ybm.py`.
 - Supplier-specific code lives only in `adapters/<supplier_slug>/`.
 - Each production scraper job uses ECS/Fargate on demand. The EC2 instance hosts the dashboard,
