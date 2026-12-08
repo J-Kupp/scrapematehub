@@ -178,6 +178,32 @@ class YbmSyncTests(unittest.TestCase):
             "Name EN": "",
         }
 
+    def test_lactalis_reads_item_fields_before_planning_or_writing(self):
+        config = self.make_config()
+        config.scraper_adapter = "lactalis"
+        row = self.make_row(item_id="1234")
+        remote = {"id": "1234", "status": "ACTIVE", "name": row["Item name"],
+                  "vessel": {"size": 300, "unit": "ml"}, "bundles": [{"size": 20, "type": "CT"}]}
+        complete = dict(remote, image={"url": "https://example.org/original.jpg"},
+                        custom_properties={"description": "Original description", "brand": "Existing brand"})
+        self.backend.products["1234"] = complete
+
+        def respond(req, **kwargs):
+            if urlparse(req.full_url).path == "/products":
+                return MockHttpResponse({"products": [remote]})
+            return self.backend.urlopen(req, **kwargs)
+
+        with patch("ybm.request.urlopen", side_effect=respond):
+            for dry_run in (True, False):
+                summary, _, snapshot = sync_rows_to_ybm(config, [row], dry_run=dry_run)
+                self.assertEqual(summary.updated_products, 1)
+                self.assertEqual(snapshot, [complete])
+                expected = dict(complete, custom_properties={**complete["custom_properties"], "country": "CH"})
+                self.assertEqual(self.backend.products["1234"], complete if dry_run else expected)
+            summary, _, _ = sync_rows_to_ybm(config, [row], dry_run=True)
+            self.assertEqual(summary.unchanged_products, 1)
+            self.assertEqual(summary.updated_products, 0)
+
     def test_sync_creates_remote_categories_and_products(self) -> None:
         summary, remote_categories, remote_products = sync_to_ybm(self.make_config(), [self.make_product()], dry_run=False)
         self.assertEqual(summary.created_categories, 1)
