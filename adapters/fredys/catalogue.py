@@ -1,4 +1,5 @@
 from decimal import Decimal
+import time
 from urllib.parse import quote
 
 from adapters.fredys.apply import approved_values
@@ -54,7 +55,14 @@ def create_if_missing(client, payload):
         return False
     response = client.post("products", json=payload)
     response.raise_for_status()
-    lookup = client.get(path)
+    # Connect can acknowledge the POST before its detail endpoint sees the new SKU.
+    # Only repeat the read. A second POST could create a duplicate.
+    for delay in (0, 1, 2, 4, 8, 15, 30):
+        if delay:
+            time.sleep(delay)
+        lookup = client.get(path, headers={"Cache-Control": "no-cache"})
+        if lookup.status_code != 404:
+            break
     lookup.raise_for_status()
     verify_created(lookup.json(), payload)
     return True
