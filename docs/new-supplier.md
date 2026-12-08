@@ -101,7 +101,7 @@ Use **Run read-only scrape** on the Fredy's supplier page. The job reads the pub
 catalogue. The comparison uses raw supplier weights and compares names, article numbers,
 active status and case quantities before proposing missing ingredients, allergens or nutrition.
 
-For a comparison with a selected assortment, prepare a reference with
+For an optional comparison restricted to a selected assortment, prepare a reference with
 `python -m adapters.fredys.comparison --connect EXPORT.csv --articles SKUS.txt --as-of TIMESTAMP --output catalog_reference.json`.
 Give one SKU per line and use the Connect export timestamp. Install the reference under
 `SCRAPER_STATE_ROOT/fredys/catalog_reference.json` on the control plane. It contains only the
@@ -116,3 +116,9 @@ private runtime storage. The worker consumes and removes the transient credentia
 the approved job log against the raw catalogue and reference, and rechecks live identities.
 It only patches missing reviewed product properties. The job reports fields confirmed by
 individual product reads, including whether Connect retained nutrition information.
+
+The default Fredy's reference covers the full supplier catalogue. Omit `--articles` when
+preparing it from a full Connect export. The review compares every discovered SKU and lists
+missing SKUs for creation regardless of customer orders. Applying the review creates active
+products with published packaging and fills missing supported properties on existing matches.
+Existing packaging, prices and products outside the website assortment are preserved.

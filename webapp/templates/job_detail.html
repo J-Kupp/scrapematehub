@@ -32,9 +32,9 @@
 {% if comparison %}
 <section class="card">
   <h2>Connect catalogue comparison</h2>
-  <p>Connect export from {{ comparison.as_of }}. {{ comparison.checked }} selected articles,
+  <p>Connect export from {{ comparison.as_of }}. {{ comparison.checked }} {% if comparison.scope == "full_catalogue" %}catalogue{% else %}selected{% endif %} articles,
     {{ comparison.matched }} matched, {{ comparison.with_additions }} with additional data,
-    {{ comparison.review | length }} open.</p>
+    {% if comparison.scope == "full_catalogue" %}{{ comparison.create_articles | length }} to create, {% endif %}{{ comparison.review | length }} open.</p>
   {% if comparison.review %}
   <details><summary>Open articles</summary><ul>
     {% for row in comparison.review %}<li>{{ row.sku }}: {{ row.reason }}</li>{% endfor %}
