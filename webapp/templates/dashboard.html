@@ -66,7 +66,7 @@
       <div class="data-row">
         <div class="data-label">Connection</div>
         <div class="data-value">
-          <span class="pill {{ 'ok' if supplier.secret_present else 'bad' }}">{{ "Secret configured" if supplier.secret_present else "Missing secret" }}</span>
+          {% if supplier.scrape_only %}<span class="pill">Read only</span>{% else %}<span class="pill {{ 'ok' if supplier.secret_present else 'bad' }}">{{ "Secret configured" if supplier.secret_present else "Missing secret" }}</span>{% endif %}
           <span class="pill {{ 'ok' if supplier.adapter_available else 'warn' }}">{{ "Adapter ready" if supplier.adapter_available else "Code pending" }}</span>
         </div>
       </div>
@@ -81,7 +81,7 @@
     </div>
 
     <div class="actions" style="margin-top:16px;">
-      <button onclick="queueJob('{{ supplier.supplier_slug }}','run-sync')">Scrape + Sync</button>
+      {% if supplier.scrape_only %}<button onclick="queueJob('{{ supplier.supplier_slug }}','scrape')">Run read-only scrape</button>{% else %}<button onclick="queueJob('{{ supplier.supplier_slug }}','run-sync')">Scrape + Sync</button>{% endif %}
       <a class="button-link ghost" href="/suppliers/{{ supplier.supplier_slug }}">Details</a>
     </div>
   </section>

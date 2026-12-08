@@ -264,6 +264,8 @@ def run_supplier(
     service_logger = setup_service_logger()
     load_env_file(env_path)
     config = get_supplier_config(supplier_slug)
+    if config.scrape_only and not scrape_only:
+        raise ValueError(f"{supplier_slug} supports read-only catalogue runs only.")
     effective_skip_inactivate = resolve_skip_inactivate(config, skip_inactivate)
     paths = supplier_paths(supplier_slug, config.output_path(PROJECT_ROOT))
     state = load_state(paths["state_file"], supplier_slug)
@@ -356,6 +358,12 @@ def run_supplier(
         write_json(paths["sync_report"], sync_summary_payload)
 
     run_summary = build_run_summary(run_result, dry_run=dry_run, sync_summary=sync_summary_payload, mode=mode)
+    if config.scraper_adapter == "fredys":
+        from adapters.fredys.comparison import compare_reference
+
+        reference = paths["state_file"].with_name("catalog_reference.json")
+        if reference.is_file():
+            run_summary["catalog_comparison"] = compare_reference(products, json.loads(reference.read_text(encoding="utf-8")))
     run_summary["correction_count"] = len(correction_rows)
     write_json(paths["run_summary"], run_summary)
     log_run_summary(service_logger, run_summary)
@@ -379,6 +387,7 @@ def run_all_suppliers(*, dry_run: bool = False, force_refresh: bool = False, env
                 dry_run=dry_run,
                 force_refresh=force_refresh,
                 sync_from_export=False,
+                scrape_only=config.scrape_only,
                 env_path=env_path,
                 limit_products=None,
                 skip_inactivate=None,

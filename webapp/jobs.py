@@ -356,7 +356,7 @@ class JobRunner:
                     self._enqueue_scheduled_job,
                     "cron",
                     **trigger_args,
-                    args=[supplier.supplier_slug],
+                    args=[supplier.supplier_slug, "scrape_only" if supplier.scrape_only else "scrape_and_sync"],
                     id=f"supplier-{supplier.supplier_slug}",
                     replace_existing=True,
                 )
@@ -375,17 +375,17 @@ class JobRunner:
                 )
                 logger.exception("Unable to schedule supplier %s", supplier.supplier_slug)
 
-    def _enqueue_scheduled_job(self, supplier_slug: str) -> None:
+    def _enqueue_scheduled_job(self, supplier_slug: str, job_type: str = "scrape_and_sync") -> None:
         try:
             job_id = queue_job(
                 self.conn,
                 supplier_slug=supplier_slug,
-                job_type="scrape_and_sync",
+                job_type=job_type,
                 requested_by="scheduler",
                 env_file_ref=str(self.env_file) if self.env_file else "",
                 command=build_job_command(
                     supplier_slug,
-                    "scrape_and_sync",
+                    job_type,
                     env_file=self.env_file,
                 ),
             )

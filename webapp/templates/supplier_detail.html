@@ -43,12 +43,12 @@
   <div class="section-title">
     <div>
       <h2>Run Controls</h2>
-      <p>Run the full supplier pipeline in one go: scrape, transform, validate, and sync.</p>
+      <p>{% if supplier.scrape_only %}Read the supplier catalogue and compare it with the dated Connect export when available.{% else %}Run the full supplier pipeline in one go: scrape, transform, validate, and sync.{% endif %}</p>
     </div>
-    <span class="pill {{ 'ok' if summary.secret_present else 'bad' }}">{{ 'Token ready' if summary.secret_present else 'Token missing' }}</span>
+    {% if supplier.scrape_only %}<span class="pill">Read only</span>{% else %}<span class="pill {{ 'ok' if summary.secret_present else 'bad' }}">{{ 'Token ready' if summary.secret_present else 'Token missing' }}</span>{% endif %}
   </div>
   <div class="actions">
-    {% if not supplier.archived %}<button onclick="queueJob('{{ supplier.supplier_slug }}','run-sync')">Scrape + Sync</button>{% endif %}
+    {% if not supplier.archived %}{% if supplier.scrape_only %}<button onclick="queueJob('{{ supplier.supplier_slug }}','scrape')">Run read-only scrape</button>{% else %}<button onclick="queueJob('{{ supplier.supplier_slug }}','run-sync')">Scrape + Sync</button>{% endif %}{% endif %}
   </div>
 </section>
 
@@ -73,10 +73,12 @@
           {% if summary.scheduler.get('last_error') %}<div class="status-warn tiny" style="margin-top:6px;">{{ summary.scheduler.get('last_error') }}</div>{% endif %}
         </div>
       </div>
+      {% if not supplier.scrape_only %}
       <div class="data-row">
         <div class="data-label">Secret</div>
         <div class="data-value"><span class="pill {{ 'ok' if summary.secret_present else 'bad' }}">{{ "Configured" if summary.secret_present else "Missing" }}</span> <span class="muted tiny mono">{{ summary.token_env_var }}</span></div>
       </div>
+      {% endif %}
       <div class="data-row">
         <div class="data-label">Adapter</div>
         <div class="data-value"><span class="pill {{ 'ok' if supplier.adapter_available else 'warn' }}">{{ "Implemented" if supplier.adapter_available else "Config only" }}</span></div>
@@ -182,6 +184,7 @@
   </section>
 </div>
 
+{% if not supplier.scrape_only %}
 <section class="card" style="margin-top:14px;">
   <div class="section-title">
     <div>
@@ -196,6 +199,7 @@
     Dry Run performs scrape, transformation, validation, and a simulated sync diff without uploading anything to YourBarMate.
   </p>
 </section>
+{% endif %}
 
 <script>
 async function queueJob(slug, action) {

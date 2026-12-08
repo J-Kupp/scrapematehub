@@ -94,3 +94,17 @@ codex/<topic> branch
 ```
 
 Never repair deployed source over SSH. If the live adapter is wrong, make a new PR and redeploy it.
+
+### Fredy's read-only catalogue
+
+Use **Run read-only scrape** on the Fredy's supplier page. The job reads the public Swiss
+catalogue. The comparison uses raw supplier weights and compares names, article numbers,
+active status and case quantities before proposing missing ingredients, allergens or nutrition.
+
+For a comparison with a selected assortment, prepare a reference with
+`python -m adapters.fredys.comparison --connect EXPORT.csv --articles SKUS.txt --as-of TIMESTAMP --output catalog_reference.json`.
+Give one SKU per line and use the Connect export timestamp. Install the reference under
+`SCRAPER_STATE_ROOT/fredys/catalog_reference.json` on the control plane. It contains only the
+selected SKUs, matching fields and availability of optional data. The dashboard shows the
+reference date and reasons for every open case. Refresh this reference after a new Connect
+export or assortment change. Without a reference the job exports the public catalogue alone.
