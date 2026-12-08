@@ -1,3 +1,5 @@
+from copy import deepcopy
+from dataclasses import replace
 import unittest
 from pathlib import Path
 
@@ -38,3 +40,33 @@ class FredysTests(unittest.TestCase):
                 setattr(product, field, value)
                 self.assertEqual(compare_reference([product], ref)["matched"], 0)
                 setattr(product, field, old)
+
+    def test_reviewed_enrichment_preserves_raw_packaging_and_respects_existing_fields(self):
+        product = replace(parse_product((FIXTURES / "detail.html").read_text(), URL, "Brote"),
+                          sku="4206", item_name="HB Holzofen Gastro Sauerteigbrot",
+                          vessel_size="600", vessel_unit="g", bundle_size="10")
+        entry = {"status": "ACTIVE", "name": "Holzofen Gastro Sauerteigbrot",
+                 "vessel.size": "410", "vessel.unit": "g", "bundles[].size": "16",
+                 "bundles[].type": "PK", "empty_fields": ["ingredients", "nutrition_facts", "bundles[].size"]}
+        ref = {"as_of": "2026-12-08", "articles": {"4206": [entry]}}
+        before = deepcopy((product, ref))
+        result = compare_reference([product], ref)
+        self.assertEqual(result["matched"], 1)
+        self.assertEqual(result["proposals"], {"4206": ["ingredients", "nutrition_facts"]})
+        self.assertEqual((product, ref), before)
+
+        for candidates, entries in (
+            ([replace(product, item_name="HB anderes Brot")], [entry]),
+            ([replace(product, bundle_size="12")], [entry]),
+            ([product], [dict(entry, **{"vessel.size": "390"})]),
+            ([product], [dict(entry, **{"bundles[].type": "BX"})]),
+            ([product], [dict(entry, status="INACTIVE")]),
+            ([product, product], [entry]),
+            ([product], [entry, entry]),
+        ):
+            with self.subTest(candidates=candidates, entries=entries):
+                ref["articles"]["4206"] = entries
+                result = compare_reference(candidates, ref)
+                self.assertEqual(result["matched"], 0)
+                self.assertEqual(result["proposals"], {})
+                self.assertEqual(len(result["review"]), 1)
