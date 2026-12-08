@@ -28,6 +28,21 @@
 {% if notice %}<div class="notice">{{ notice }}</div>{% endif %}
 {% if error %}<div class="error">{{ error }}</div>{% endif %}
 
+{% set comparison = run_summary.get('catalog_comparison') %}
+{% if comparison %}
+<section class="card">
+  <h2>Connect catalogue comparison</h2>
+  <p>Connect export from {{ comparison.as_of }}. {{ comparison.checked }} selected articles,
+    {{ comparison.matched }} matched, {{ comparison.with_additions }} with additional data,
+    {{ comparison.review | length }} open.</p>
+  {% if comparison.review %}
+  <details><summary>Open articles</summary><ul>
+    {% for row in comparison.review %}<li>{{ row.sku }}: {{ row.reason }}</li>{% endfor %}
+  </ul></details>
+  {% endif %}
+</section>
+{% endif %}
+
 <div class="summary-grid">
   <div class="stat">
     <span class="stat-label">Status</span>

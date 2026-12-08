@@ -142,6 +142,10 @@ class SupplierConfig:
     archived: bool = False
     alert_settings: dict[str, Any] = field(default_factory=dict)
 
+    @property
+    def scrape_only(self) -> bool:
+        return self.scraper_adapter == "fredys"
+
     def output_path(self, project_root: Path) -> Path:
         path = Path(self.output_dir)
         if not path.is_absolute():

@@ -226,6 +226,7 @@ def supplier_health_summary(
             adapter_available=supplier.scraper_adapter in ADAPTER_REGISTRY,
             structure=structure,
             secret_present=bool(os.environ.get(supplier.ybm_token_env_var, "").strip()),
+            scrape_only=supplier.scrape_only,
             run_summary=run_summary,
             sync_report=sync_report,
         )
@@ -233,6 +234,7 @@ def supplier_health_summary(
             {
                 "supplier_slug": supplier.supplier_slug,
                 "adapter": supplier.scraper_adapter,
+                "scrape_only": supplier.scrape_only,
                 "adapter_available": supplier.scraper_adapter in ADAPTER_REGISTRY,
                 "enabled": supplier.enabled,
                 "archived": supplier.archived,
@@ -331,6 +333,7 @@ def supplier_by_slug(slug: str, app_config: WebAppConfig | None = None) -> dict[
     return {
         "supplier_slug": supplier.supplier_slug,
         "adapter": supplier.scraper_adapter,
+        "scrape_only": supplier.scrape_only,
         "adapter_available": supplier.scraper_adapter in ADAPTER_REGISTRY,
         "enabled": supplier.enabled,
         "archived": supplier.archived,
@@ -500,7 +503,13 @@ def onboarding_status(
     secret_present: bool,
     run_summary: dict[str, Any],
     sync_report: dict[str, Any],
+    scrape_only: bool = False,
 ) -> dict[str, Any]:
+    if scrape_only:
+        completed = run_summary.get("mode") == "scrape_only" and run_summary.get("product_count", 0) > 0
+        return {"stage": "Read-only scrape verified" if completed else "Ready for read-only scrape",
+                "live": completed, "dry_run_seen": False, "validation_passed": False,
+                "first_sync_passed": False, "checks": [{"label": "Catalogue scraped", "ok": completed}]}
     validation = run_summary.get("validation", {})
     validation_passed = bool(run_summary) and validation.get("performed", False) and not validation.get("errors")
     dry_run_seen = bool(run_summary)

@@ -152,6 +152,15 @@ class WebAppAppTests(unittest.TestCase):
                 self.assertEqual(sync_response.status_code, 410)
                 self.assertIn("removed", sync_response.json()["detail"])
 
+                with patch("webapp.app.supplier_by_slug", return_value={"archived": False, "scrape_only": True}):
+                    with patch("webapp.app.queue_job", return_value=456) as queue:
+                        self.assertEqual(client.post("/api/suppliers/fredys/jobs/run-sync").status_code, 409)
+                        self.assertEqual(client.post("/api/suppliers/fredys/jobs/dry-run").status_code, 409)
+                        queue.assert_not_called()
+                        response = client.post("/api/suppliers/fredys/jobs/scrape")
+                        self.assertEqual(response.status_code, 202)
+                        self.assertEqual(queue.call_args.kwargs["job_type"], "scrape_only")
+
                 missing_response = client.post("/api/suppliers/nope/jobs/dry-run")
                 self.assertEqual(missing_response.status_code, 404)
 

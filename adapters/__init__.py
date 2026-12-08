@@ -8,6 +8,7 @@ ADAPTER_REGISTRY = {
     "casadelvino": "adapters.casadelvino:CasaDelVinoAdapter",
     "divina": "adapters.divina:DivinaAdapter",
     "fideco": "adapters.fideco:FidecoAdapter",
+    "fredys": "adapters.fredys:FredysAdapter",
     "gourmador": "adapters.gourmador:GourmadorAdapter",
     "lactalis": "adapters.lactalis:LactalisAdapter",
     "laenggasstee": "adapters.laenggasstee:LaenggassTeeAdapter",

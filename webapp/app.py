@@ -762,6 +762,10 @@ def create_app(config_path: Path | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail="Supplier not found.") from exc
         if supplier["archived"]:
             raise HTTPException(status_code=409, detail="Supplier is archived. Restore it before running jobs.")
+        if job_type == "scrape_only" and not supplier["scrape_only"]:
+            raise HTTPException(status_code=410, detail="Separate Scrape runs have been removed. Use Scrape + Sync instead.")
+        if supplier["scrape_only"] and job_type != "scrape_only":
+            raise HTTPException(status_code=409, detail="This supplier supports read-only catalogue runs.")
         try:
             command = build_job_command(
                 supplier_slug,
@@ -786,11 +790,7 @@ def create_app(config_path: Path | None = None) -> FastAPI:
 
     @app.post("/api/suppliers/{supplier_slug}/jobs/scrape")
     def api_queue_scrape_only(supplier_slug: str, request: Request) -> JSONResponse:
-        require_user(request)
-        raise HTTPException(
-            status_code=410,
-            detail="Separate Scrape runs have been removed. Use Scrape + Sync instead.",
-        )
+        return _queue_supplier_job(supplier_slug, "scrape_only", request)
 
     @app.post("/api/suppliers/{supplier_slug}/jobs/run-sync")
     def api_queue_run_sync(supplier_slug: str, request: Request) -> JSONResponse:
