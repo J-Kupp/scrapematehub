@@ -2,6 +2,7 @@ import csv
 import io
 import json
 import unittest
+from unittest.mock import patch
 
 import httpx
 
@@ -26,19 +27,26 @@ class FullCatalogueTests(unittest.TestCase):
         self.assertNotIn("create_articles", compare_reference([product], subset))
         payload = creation_payload(product, [{"id": "cat", "name": "Süsses zur Pause & to go"}])
         rows = {}
+        pending_reads = []
 
         def handle(request):
             if request.method == "POST":
                 record = json.loads(request.content)
                 self.assertNotIn(record["id"], rows)
                 rows[record["id"]] = record
+                pending_reads.append(record["id"])
                 return httpx.Response(200, json=record)
             if request.method != "GET":
                 self.fail("Unexpected update")
+            if pending_reads:
+                pending_reads.pop()
+                return httpx.Response(404)
             return httpx.Response(200, json=rows["4209"]) if rows else httpx.Response(404)
 
         with httpx.Client(base_url="https://example.test/api/", transport=httpx.MockTransport(handle)) as client:
-            self.assertTrue(create_if_missing(client, payload))
+            with patch("adapters.fredys.catalogue.time.sleep") as wait:
+                self.assertTrue(create_if_missing(client, payload))
+                wait.assert_called_once_with(1)
             self.assertFalse(create_if_missing(client, payload))
             self.assertEqual(rows["4209"]["bundles"], [{"type": "CT", "size": 50}])
             self.assertNotIn("price", rows["4209"])
